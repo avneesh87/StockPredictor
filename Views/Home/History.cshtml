@@ -1,0 +1,151 @@
+﻿@model List<Stock.Models.PredictionHistory>
+@{
+    ViewData["Title"] = "Prediction History";
+    var symbolFilter = Context.Request.Query["symbol"].ToString();
+    var filterCompanyName = Model.FirstOrDefault(m => !string.IsNullOrWhiteSpace(m.CompanyName))?.CompanyName;
+}
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h2>
+        Prediction History
+        @if (!string.IsNullOrWhiteSpace(symbolFilter))
+        {
+            <span class="text-muted">for @(!string.IsNullOrWhiteSpace(filterCompanyName) ? filterCompanyName : symbolFilter.ToUpperInvariant())</span>
+        }
+    </h2>
+    <a asp-action="Index" class="btn btn-outline-primary">Back to Predictor</a>
+</div>
+
+@if (Model.Count == 0)
+{
+    <p>No prediction history recorded yet@(!string.IsNullOrWhiteSpace(symbolFilter) ? $" for {symbolFilter.ToUpperInvariant()}" : "").</p>
+}
+else
+{
+    @foreach (var entry in Model)
+    {
+        <div class="card mb-3">
+            <div class="card-body">
+                <h5 class="card-title">
+                    @(!string.IsNullOrWhiteSpace(entry.CompanyName) ? entry.CompanyName : entry.CompanySymbol)
+                    <small class="text-muted">(@entry.CompanySymbol) &middot; @entry.RequestedAtUtc.ToLocalTime().ToString("dd-MMM-yyyy HH:mm")</small>
+                </h5>
+                <p class="card-text">
+                    Last Close (@entry.LastCloseDate?.ToString("dd-MMM-yyyy")): <strong>₹@entry.LastClose?.ToString("N2")</strong>
+                </p>
+                @{
+                    var primaryChangePercent = entry.LastClose.HasValue && entry.LastClose.Value != 0 && entry.PrimaryPredictedClose.HasValue
+                        ? Math.Round(((entry.PrimaryPredictedClose.Value - entry.LastClose.Value) / entry.LastClose.Value) * 100, 2)
+                        : (decimal?)null;
+                    var lightGbmResult = entry.ModelResults.FirstOrDefault(m => m.ModelName.StartsWith("LightGBM") && m.ForecastDays.Count > 0);
+                    var tftResult = entry.ModelResults.FirstOrDefault(m => m.ModelName.StartsWith("TFT") && m.ForecastDays.Count > 0);
+                }
+                <p class="card-text">
+                    Predicted Close on @entry.PrimaryPredictedDate?.ToString("dd-MMM-yyyy") (@entry.PrimaryModelUsed):
+                    <strong>₹@entry.PrimaryPredictedClose?.ToString("N2")</strong>
+                    @if (primaryChangePercent.HasValue)
+                    {
+                        <span class="@(primaryChangePercent >= 0 ? "text-success" : "text-danger")">
+                            (@(primaryChangePercent >= 0 ? "+" : "")@primaryChangePercent%)
+                        </span>
+                    }
+                </p>
+                @if (lightGbmResult != null)
+                {
+                    var lightGbmFirst = lightGbmResult.ForecastDays.OrderBy(d => d.ForecastDate).First();
+                    var lightGbmChangePercent = entry.LastClose.HasValue && entry.LastClose.Value != 0
+                        ? Math.Round(((lightGbmFirst.PredictedClose - entry.LastClose.Value) / entry.LastClose.Value) * 100, 2)
+                        : (decimal?)null;
+                    <p class="card-text">
+                        Predicted Close on @lightGbmFirst.ForecastDate.ToString("dd-MMM-yyyy") (LightGBM (Gradient Boosted Trees)):
+                        <strong>₹@lightGbmFirst.PredictedClose.ToString("N2")</strong>
+                        @if (lightGbmChangePercent.HasValue)
+                        {
+                            <span class="@(lightGbmChangePercent >= 0 ? "text-success" : "text-danger")">
+                                (@(lightGbmChangePercent >= 0 ? "+" : "")@lightGbmChangePercent%)
+                            </span>
+                        }
+                    </p>
+                }
+                @if (tftResult != null)
+                {
+                    var tftFirst = tftResult.ForecastDays.OrderBy(d => d.ForecastDate).First();
+                    var tftChangePercent = entry.LastClose.HasValue && entry.LastClose.Value != 0
+                        ? Math.Round(((tftFirst.PredictedClose - entry.LastClose.Value) / entry.LastClose.Value) * 100, 2)
+                        : (decimal?)null;
+                    <p class="card-text">
+                        Predicted Close on @tftFirst.ForecastDate.ToString("dd-MMM-yyyy") (TFT (Temporal Fusion Transformer)):
+                        <strong>₹@tftFirst.PredictedClose.ToString("N2")</strong>
+                        @if (tftChangePercent.HasValue)
+                        {
+                            <span class="@(tftChangePercent >= 0 ? "text-success" : "text-danger")">
+                                (@(tftChangePercent >= 0 ? "+" : "")@tftChangePercent%)
+                            </span>
+                        }
+                    </p>
+                }
+
+                <div class="table-responsive">
+                    <table class="table table-bordered table-sm align-middle">
+                        <thead>
+                            <tr>
+                                <th>Date</th>
+                                @foreach (var modelResult in entry.ModelResults)
+                                {
+                                    <th class="text-end">@modelResult.ModelName (₹)</th>
+                                }
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @{
+                                var maxRows = entry.ModelResults.Count > 0
+                                    ? entry.ModelResults.Max(m => m.ForecastDays.Count)
+                                    : 0;
+                            }
+                            @for (int i = 0; i < maxRows; i++)
+                            {
+                                <tr>
+                                    <td>
+                                        @{
+                                            var orderedForecasts = entry.ModelResults
+                                                .Select(m => m.ForecastDays.OrderBy(d => d.ForecastDate).ToList())
+                                                .ToList();
+                                            var dateSource = orderedForecasts.FirstOrDefault(f => f.Count > i)?[i].ForecastDate;
+                                        }
+                                        @(dateSource?.ToString("dd-MMM-yyyy") ?? "-")
+                                    </td>
+                                    @foreach (var forecastDays in orderedForecasts)
+                                    {
+                                        <td class="text-end">
+                                            @if (i < forecastDays.Count)
+                                            {
+                                                var predictedClose = forecastDays[i].PredictedClose;
+                                                @predictedClose.ToString("N2")
+                                                if (entry.LastClose.HasValue && entry.LastClose.Value != 0)
+                                                {
+                                                    var pctChange = Math.Round(((predictedClose - entry.LastClose.Value) / entry.LastClose.Value) * 100, 2);
+                                                    <br />
+                                                    <span class="small @(pctChange >= 0 ? "text-success" : "text-danger")">
+                                                        (@(pctChange >= 0 ? "+" : "")@pctChange%)
+                                                    </span>
+                                                }
+                                            }
+                                            else
+                                            {
+                                                @:-
+                                            }
+                                        </td>
+                                    }
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+                @foreach (var modelResult in entry.ModelResults.Where(m => !string.IsNullOrEmpty(m.Error)))
+                {
+                    <div class="text-muted small">@modelResult.ModelName: @modelResult.Error</div>
+                }
+            </div>
+        </div>
+    }
+}

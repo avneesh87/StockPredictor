@@ -1,0 +1,230 @@
+﻿@model Stock.Models.StockPredictionViewModel
+@{
+    ViewData["Title"] = "Stock Price Predictor";
+    var savedSymbols = ViewBag.SavedSymbols as List<Stock.Models.SavedCompanySymbol> ?? new List<Stock.Models.SavedCompanySymbol>();
+}
+
+<div class="text-center">
+    <h1 class="display-4">NSE Stock Price Predictor</h1>
+    <p>Enter an NSE listed company symbol (e.g. TCS, INFY, RELIANCE) to view recent prices and a predicted next closing price.</p>
+    <p>
+        <a asp-action="History">View All Prediction History</a> |
+        <a asp-action="Accuracy">View Prediction Accuracy</a>
+    </p>
+</div>
+
+<div class="row justify-content-center">
+    <div class="col-md-6">
+        <form asp-action="Index" method="post" class="d-flex gap-2">
+            <input type="text" class="form-control" name="CompanySymbol" value="@Model.CompanySymbol"
+                   placeholder="Enter company symbol e.g. TCS" list="savedSymbolsList" autocomplete="off" required />
+            <datalist id="savedSymbolsList">
+                @foreach (var saved in savedSymbols)
+                {
+                    <option value="@saved.CompanySymbol">
+                        @(!string.IsNullOrWhiteSpace(saved.CompanyName) ? $"{saved.CompanySymbol} - {saved.CompanyName}" : saved.CompanySymbol)
+                    </option>
+                }
+            </datalist>
+            <select asp-for="DataSource" class="form-select" style="max-width:180px;" asp-items="Html.GetEnumSelectList<Stock.Models.StockDataSource>()">
+            </select>
+            <button type="submit" class="btn btn-primary">Predict</button>
+        </form>
+        <span asp-validation-for="CompanySymbol" class="text-danger"></span>
+        @if (savedSymbols.Count > 0)
+        {
+            <div class="mt-2 text-start">
+                <small class="text-muted">Previously searched:</small><br />
+                @foreach (var saved in savedSymbols)
+                {
+                    <form asp-action="Index" method="post" class="d-inline">
+                        <input type="hidden" name="CompanySymbol" value="@saved.CompanySymbol" />
+                        <input type="hidden" name="DataSource" value="@Model.DataSource" />
+                        <button type="submit" class="btn btn-sm btn-outline-secondary mb-1 me-1">
+                            @(!string.IsNullOrWhiteSpace(saved.CompanyName) ? $"{saved.CompanySymbol} ({saved.CompanyName})" : saved.CompanySymbol)
+                        </button>
+                    </form>
+                }
+            </div>
+        }
+    </div>
+</div>
+
+@if (!string.IsNullOrEmpty(Model.ErrorMessage))
+{
+    <div class="alert alert-danger mt-4" role="alert">
+        @Model.ErrorMessage
+    </div>
+}
+
+@if (Model.HasResult)
+{
+    <div class="row justify-content-center mt-4">
+        <div class="col-md-8">
+            <div class="card">
+                <div class="card-body">
+                    <h5 class="card-title">
+                        @(!string.IsNullOrWhiteSpace(Model.CompanyName) ? Model.CompanyName : Model.CompanySymbol)
+                        <small class="text-muted">(@Model.CompanySymbol)</small>
+                    </h5>
+                    <p class="card-text">
+                        Last Close (@Model.HistoricalPrices[^1].Date.ToString("dd-MMM-yyyy")):
+                        <strong>₹@Model.LastClose?.ToString("N2")</strong>
+                    </p>
+                    @{
+                        var lightGbmComparison = Model.ModelComparisons.FirstOrDefault(m => m.Name.StartsWith("LightGBM") && m.Forecast.Count > 0);
+                        var tftComparison = Model.ModelComparisons.FirstOrDefault(m => m.Name.StartsWith("TFT") && m.Forecast.Count > 0);
+                        var prophetComparison = Model.ModelComparisons.FirstOrDefault(m => m.Name.StartsWith("Prophet") && m.Forecast.Count > 0);
+                    }
+                    @if (lightGbmComparison != null)
+                    {
+                        var lightGbmFirst = lightGbmComparison.Forecast[0];
+                        var lightGbmChangePercent = Model.LastClose.HasValue && Model.LastClose.Value != 0
+                        ? Math.Round(((lightGbmFirst.Close - Model.LastClose.Value) / Model.LastClose.Value) * 100, 2)
+                        : (decimal?)null;
+                        <p class="card-text">
+                            Predicted Close on @lightGbmFirst.Date.ToString("dd-MMM-yyyy") (LightGBM (Gradient Boosted Trees)):
+                            <strong>₹@lightGbmFirst.Close.ToString("N2")</strong>
+                            @if (lightGbmChangePercent.HasValue)
+                            {
+                                <span class="@(lightGbmChangePercent >= 0 ? "text-success" : "text-danger")">
+                                    (@(lightGbmChangePercent >= 0 ? "+" : "")@lightGbmChangePercent%)
+                                </span>
+                            }
+                        </p>
+                    }
+                    @if (tftComparison != null)
+                    {
+                        var tftFirst = tftComparison.Forecast[0];
+                        var tftChangePercent = Model.LastClose.HasValue && Model.LastClose.Value != 0
+                        ? Math.Round(((tftFirst.Close - Model.LastClose.Value) / Model.LastClose.Value) * 100, 2)
+                        : (decimal?)null;
+                        <p class="card-text">
+                            Predicted Close on @tftFirst.Date.ToString("dd-MMM-yyyy") (TFT (Temporal Fusion Transformer)):
+                            <strong>₹@tftFirst.Close.ToString("N2")</strong>
+                            @if (tftChangePercent.HasValue)
+                            {
+                                <span class="@(tftChangePercent >= 0 ? "text-success" : "text-danger")">
+                                    (@(tftChangePercent >= 0 ? "+" : "")@tftChangePercent%)
+                                </span>
+                            }
+                        </p>
+                    }
+                    @if (prophetComparison != null)
+                    {
+                        var prophetFirst = prophetComparison.Forecast[0];
+                        var prophetChangePercent = Model.LastClose.HasValue && Model.LastClose.Value != 0
+                        ? Math.Round(((prophetFirst.Close - Model.LastClose.Value) / Model.LastClose.Value) * 100, 2)
+                        : (decimal?)null;
+                        <p class="card-text">
+                            Predicted Close on @prophetFirst.Date.ToString("dd-MMM-yyyy") (Prophet):
+                            <strong>₹@prophetFirst.Close.ToString("N2")</strong>
+                            @if (prophetChangePercent.HasValue)
+                            {
+                                <span class="@(prophetChangePercent >= 0 ? "text-success" : "text-danger")">
+                                    (@(prophetChangePercent >= 0 ? "+" : "")@prophetChangePercent%)
+                                </span>
+                            }
+                        </p>
+                    }
+                
+                    <p class="card-text">
+                        <strong>Based on the last
+                        @Model.HistoricalPrices.Count trading days.
+                        </strong>
+                    </p>
+                    <p class="card-text mt-2">
+                        <a asp-action="History" asp-route-symbol="@Model.CompanySymbol">
+                            View Prediction History for @(!string.IsNullOrWhiteSpace(Model.CompanySymbol) ? Model.CompanySymbol : Model.CompanyName)
+                        </a>
+                         || 
+                        <a asp-action="Accuracy" asp-route-symbol="@Model.CompanySymbol">
+                            View Prediction Accuracy for @(!string.IsNullOrWhiteSpace(Model.CompanySymbol) ? Model.CompanySymbol : Model.CompanyName)
+                        </a>
+                    </p>
+                </div>
+            </div>
+
+            @if (Model.ModelComparisons.Count > 0)
+            {
+                <h5 class="mt-4">5-Day Forecast Comparison</h5>
+                <div class="table-responsive">
+                    <table class="table table-bordered table-sm align-middle">
+                        <thead>
+                            <tr>
+                                <th>Date</th>
+                                @foreach (var m in Model.ModelComparisons)
+                                {
+                                    <th class="text-end">@m.Name (₹)</th>
+                                }
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @{
+                                var maxRows = Model.ModelComparisons.Max(m => m.Forecast.Count);
+                            }
+                            @for (int i = 0; i < maxRows; i++)
+                            {
+                                <tr>
+                                    <td>
+                                        @{
+                                            var dateSource = Model.ModelComparisons.FirstOrDefault(m => m.Forecast.Count > i)?.Forecast[i].Date;
+                                        }
+                                        @(dateSource?.ToString("dd-MMM-yyyy") ?? "-")
+                                    </td>
+                                    @foreach (var m in Model.ModelComparisons)
+                                    {
+                                        <td class="text-end">
+                                            @if (i < m.Forecast.Count)
+                                            {
+                                                var forecastClose = m.Forecast[i].Close;
+                                                @forecastClose.ToString("N2")
+                                                if (Model.LastClose.HasValue && Model.LastClose.Value != 0)
+                                                {
+                                                    var pctChange = Math.Round(((forecastClose - Model.LastClose.Value) / Model.LastClose.Value) * 100, 2);
+                                                    <br />
+                                                    <span class="small @(pctChange >= 0 ? "text-success" : "text-danger")">
+                                                        (@(pctChange >= 0 ? "+" : "")@pctChange%)
+                                                    </span>
+                                                }
+                                            }
+                                            else
+                                            {
+                                                @:-
+                                            }
+                                        </td>
+                                    }
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+                @foreach (var m in Model.ModelComparisons.Where(m => !string.IsNullOrEmpty(m.Error)))
+                {
+                    <div class="text-muted small">@m.Name: @m.Error</div>
+                }
+            }
+
+            <h5 class="mt-4">Recent Historical Closing Prices</h5>
+            <div class="table-responsive" style="max-height: 400px; overflow-y:auto;">
+                <table class="table table-striped table-sm">
+                    <thead>
+                        <tr>
+                            <th>Date</th>
+                            <th class="text-end">Close (₹)</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var quote in Enumerable.Reverse(Model.HistoricalPrices))
+                        {
+                            <tr>
+                                <td>@quote.Date.ToString("dd-MMM-yyyy")</td>
+                                <td class="text-end">@quote.Close.ToString("N2")</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+}

@@ -1,0 +1,90 @@
+@model List<Stock.Models.PredictionAccuracyRow>
+@{
+    ViewData["Title"] = "Prediction Accuracy";
+    var symbolFilter = Context.Request.Query["symbol"].ToString();
+}
+
+<div class="d-flex justify-content-between align-items-center mb-3">
+    <h2>
+        Prediction Accuracy
+        @if (!string.IsNullOrWhiteSpace(symbolFilter))
+        {
+            <span class="text-muted">for @symbolFilter.ToUpperInvariant()</span>
+        }
+    </h2>
+    <a asp-action="Index" class="btn btn-outline-primary">Back to Predictor</a>
+</div>
+
+<p class="text-muted">
+    Compares each previously predicted closing price against the actual closing price once it
+    became available. Only forecast dates that have already occurred are shown here.
+</p>
+
+@if (Model.Count == 0)
+{
+    <p>No completed predictions available yet@(!string.IsNullOrWhiteSpace(symbolFilter) ? $" for {symbolFilter.ToUpperInvariant()}" : "").</p>
+}
+else
+{
+    <div class="table-responsive">
+        <table class="table table-bordered table-sm align-middle">
+            <thead>
+                <tr>
+                    <th>Company</th>
+                    <th>Model</th>
+                    <th>Forecast Date</th>
+                    <th class="text-end">Predicted Close (?)</th>
+                    <th class="text-end">Actual Close (?)</th>
+                    <th class="text-end">Predicted %</th>
+                    <th class="text-end">Actual %</th>
+                    <th class="text-end">Error %</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var row in Model)
+                {
+                    <tr>
+                        <td>
+                            @(!string.IsNullOrWhiteSpace(row.CompanyName) ? row.CompanyName : row.CompanySymbol)
+                            <br />
+                            <small class="text-muted">@row.CompanySymbol</small>
+                        </td>
+                        <td>@row.ModelName</td>
+                        <td>@row.ForecastDate.ToString("dd-MMM-yyyy")</td>
+                        <td class="text-end">@row.PredictedClose.ToString("N2")</td>
+                        <td class="text-end">
+                            @(row.ActualClose.HasValue ? row.ActualClose.Value.ToString("N2") : "Pending")
+                        </td>
+                        <td class="text-end @(row.PredictedChangePercent >= 0 ? "text-success" : "text-danger")">
+                            (@(row.PredictedChangePercent >= 0 ? "+" : "")@row.PredictedChangePercent%)
+                        </td>
+                        <td class="text-end">
+                            @if (row.ActualChangePercent.HasValue)
+                            {
+                                <span class="@(row.ActualChangePercent >= 0 ? "text-success" : "text-danger")">
+                                    (@(row.ActualChangePercent >= 0 ? "+" : "")@row.ActualChangePercent%)
+                                </span>
+                            }
+                            else
+                            {
+                                @:-
+                            }
+                        </td>
+                        <td class="text-end">
+                            @if (row.ErrorPercent.HasValue)
+                            {
+                                <span class="@(Math.Abs(row.ErrorPercent.Value) <= 2 ? "text-success" : Math.Abs(row.ErrorPercent.Value) <= 5 ? "text-warning" : "text-danger")">
+                                    @(row.ErrorPercent >= 0 ? "+" : "")@row.ErrorPercent%
+                                </span>
+                            }
+                            else
+                            {
+                                @:-
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
